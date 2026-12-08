@@ -57,7 +57,7 @@
 #include "llvm/TextAPI/Architecture.h"
 #include "llvm/TextAPI/PackedVersion.h"
 
-#if !_WIN32
+#if !_WIN32 && !defined(__wasi__)
 #include <sys/mman.h>
 #endif
 
@@ -339,6 +339,9 @@ static SerialBackgroundWorkQueue pageInQueue;
 // This code forces the page-ins on multiple threads so
 // the process is not stalled waiting on disk buffer i/o.
 void multiThreadedPageInBackground(DeferredFiles &deferred) {
+#if defined(__wasi__)
+  abort();
+#else
   static const size_t pageSize = Process::getPageSizeEstimate();
   static const size_t largeArchive = 10 * 1024 * 1024;
 #ifndef NDEBUG
@@ -394,6 +397,7 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
     llvm::dbgs() << "multiThreadedPageIn " << totalBytes << "/"
                  << numDeferedFilesAdvised << "/" << deferred.size() << "/"
                  << duration_cast<milliseconds>(dt).count() / 1000. << "\n";
+#endif
 #endif
 }
 

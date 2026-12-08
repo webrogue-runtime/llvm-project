@@ -31,7 +31,9 @@
 #endif
 
 #include <dirent.h>
+#if !defined(__wasi__)
 #include <pwd.h>
+#endif
 
 #ifdef __APPLE__
 #include <copyfile.h>
@@ -333,6 +335,8 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
       return std::string(real_path);
     break; // Found entry, but realpath failed.
   }
+#elif defined(__wasi__)
+  return argv0 ? std::string(argv0) : std::string();
 #elif defined(HAVE_DLOPEN)
   // Use dladdr to get executable path if available.
   Dl_info DLInfo;
@@ -566,6 +570,8 @@ static bool is_local_impl(struct STATVFS &Vfs) {
   StringRef fstype(Vfs.f_basetype);
   // NFS is the only non-local fstype??
   return fstype != "nfs";
+#elif defined(__wasi__)
+  return true;
 #elif defined(_AIX)
   // Call mntctl; try more than twice in case of timing issues with a concurrent
   // mount.
@@ -715,6 +721,9 @@ std::error_code equivalent(const Twine &A, const Twine &B, bool &result) {
 }
 
 static void expandTildeExpr(SmallVectorImpl<char> &Path) {
+#if defined(__wasi__)
+  abort();
+#else
   StringRef PathStr(Path.begin(), Path.size());
   if (PathStr.empty() || !PathStr.starts_with("~"))
     return;
@@ -758,6 +767,7 @@ static void expandTildeExpr(SmallVectorImpl<char> &Path) {
   Path.clear();
   Path.append(Entry->pw_dir, Entry->pw_dir + strlen(Entry->pw_dir));
   llvm::sys::path::append(Path, Storage);
+#endif
 }
 
 void expand_tilde(const Twine &path, SmallVectorImpl<char> &dest) {
@@ -842,11 +852,15 @@ std::error_code status(int FD, file_status &Result) {
 }
 
 unsigned getUmask() {
+#if defined(__wasi__)
+  abort();
+#else
   // Chose arbitary new mask and reset the umask to the old mask.
   // umask(2) never fails so ignore the return of the second call.
   unsigned Mask = ::umask(0);
   (void)::umask(Mask);
   return Mask;
+#endif
 }
 
 std::error_code setPermissions(const Twine &Path, perms Permissions) {
@@ -901,6 +915,9 @@ std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
 
 std::error_code mapped_file_region::init(file_t FD, uint64_t Offset,
                                          mapmode Mode, const char *Name) {
+#if defined(__wasi__)
+  abort();
+#else
   assert(Size != 0);
 
   int flags = (Mode == readwrite) ? MAP_SHARED : MAP_PRIVATE;
@@ -932,6 +949,7 @@ std::error_code mapped_file_region::init(file_t FD, uint64_t Offset,
   if (Mapping == MAP_FAILED)
     return errnoAsErrorCode();
   return std::error_code();
+#endif
 }
 
 mapped_file_region::mapped_file_region(file_t fd, mapmode mode, size_t length,
@@ -947,14 +965,22 @@ mapped_file_region::mapped_file_region(file_t fd, mapmode mode, size_t length,
 }
 
 void mapped_file_region::unmapImpl() {
+#if defined(__wasi__)
+  abort();
+#else
   if (Mapping)
     ::munmap(Mapping, Size);
+#endif
 }
 
 std::error_code mapped_file_region::sync() const {
+#if defined(__wasi__)
+  abort();
+#else
   if (int Res = sys::RetryAfterSignal(-1, ::msync, Mapping, Size, MS_SYNC))
     return std::error_code(Res, std::generic_category());
   return std::error_code();
+#endif
 }
 
 void mapped_file_region::dontNeedImpl() {
@@ -970,6 +996,9 @@ void mapped_file_region::dontNeedImpl() {
 }
 
 void mapped_file_region::willNeedImpl() {
+#if defined(__wasi__)
+  abort();
+#else
   assert(Mode == mapped_file_region::readonly);
   if (!Mapping)
     return;
@@ -980,9 +1009,13 @@ void mapped_file_region::willNeedImpl() {
 #else
   ::madvise(Mapping, Size, MADV_WILLNEED);
 #endif
+#endif
 }
 
 void mapped_file_region::randomAccessImpl() {
+#if defined(__wasi__)
+  abort();
+#else
   assert(Mode == mapped_file_region::readonly);
   if (!Mapping)
     return;
@@ -992,6 +1025,7 @@ void mapped_file_region::randomAccessImpl() {
   ::posix_madvise(Mapping, Size, POSIX_MADV_RANDOM);
 #else
   ::madvise(Mapping, Size, MADV_RANDOM);
+#endif
 #endif
 }
 
@@ -1528,11 +1562,15 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
 }
 
 std::error_code changeFileOwnership(int FD, uint32_t Owner, uint32_t Group) {
+#if defined(__wasi__)
+  abort();
+#else
   auto FChown = [&]() { return ::fchown(FD, Owner, Group); };
   // Retry if fchown call fails due to interruption.
   if ((sys::RetryAfterSignal(-1, FChown)) < 0)
     return errnoAsErrorCode();
   return std::error_code();
+#endif
 }
 
 } // end namespace fs
@@ -1540,6 +1578,9 @@ std::error_code changeFileOwnership(int FD, uint32_t Owner, uint32_t Group) {
 namespace path {
 
 bool home_directory(SmallVectorImpl<char> &result) {
+#if defined(__wasi__)
+  abort();
+#else
   std::unique_ptr<char[]> Buf;
   char *RequestedDir = getenv("HOME");
   if (!RequestedDir) {
@@ -1559,6 +1600,7 @@ bool home_directory(SmallVectorImpl<char> &result) {
   result.clear();
   result.append(RequestedDir, RequestedDir + strlen(RequestedDir));
   return true;
+#endif
 }
 
 static bool getDarwinConfDir(bool TempDir, SmallVectorImpl<char> &Result) {

@@ -372,6 +372,18 @@ static bool shouldUseMmap(sys::fs::file_t FD,
                           bool RequiresNullTerminator,
                           int PageSize,
                           bool IsVolatile) {
+  // WASI has no mmap; always read files into a heap buffer.
+#if defined(__wasi__)
+  (void)FD;
+  (void)FileSize;
+  (void)MapSize;
+  (void)Offset;
+  (void)RequiresNullTerminator;
+  (void)PageSize;
+  (void)IsVolatile;
+  return false;
+#endif
+
   // mmap may leave the buffer without null terminator if the file size changed
   // by the time the last page is mapped in, so avoid it if the file size is
   // likely to change.

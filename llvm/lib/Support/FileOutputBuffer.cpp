@@ -165,6 +165,11 @@ FileOutputBuffer::create(StringRef Path, size_t Size, unsigned Flags) {
   if (Flags & F_executable)
     Mode |= fs::all_exe;
 
+#if defined(__wasi__)
+  // WASI has no mmap. Keep the output in memory and write it out on commit().
+  return createInMemoryBuffer(Path, Size, Mode);
+#endif
+
   // If Size is zero, don't use mmap which will fail with EINVAL.
   if (Size == 0)
     return createInMemoryBuffer(Path, Size, Mode);

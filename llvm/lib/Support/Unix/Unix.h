@@ -31,7 +31,9 @@
 #include <string>
 #include <sys/resource.h>
 #include <sys/types.h>
+#if !defined(__wasi__)
 #include <sys/wait.h>
+#endif
 
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
@@ -83,7 +85,7 @@ inline ProcessStatistics toProcessStatistics(const struct rusage &RU) {
   std::chrono::microseconds UserT = toDuration(RU.ru_utime);
   std::chrono::microseconds KernelT = toDuration(RU.ru_stime);
   uint64_t PeakMemory = 0;
-#if !defined(__HAIKU__) && !defined(__MVS__)
+#if !defined(__HAIKU__) && !defined(__MVS__) && !defined(__wasi__)
   PeakMemory = static_cast<uint64_t>(RU.ru_maxrss);
 #if defined(__APPLE__)
   PeakMemory /= 1024; // ru_maxrss is in bytes on Darwin, KiB elsewhere.

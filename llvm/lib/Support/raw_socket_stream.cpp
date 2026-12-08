@@ -77,6 +77,9 @@ static int closeSocket(NativeSocket Socket) {
 }
 
 static Expected<sockaddr_un> setSocketAddr(StringRef SocketPath) {
+#if defined(__wasi__)
+  abort();
+#else
   struct sockaddr_un Addr;
   memset(&Addr, 0, sizeof(Addr));
   Addr.sun_family = AF_UNIX;
@@ -88,6 +91,7 @@ static Expected<sockaddr_un> setSocketAddr(StringRef SocketPath) {
 
   strncpy(Addr.sun_path, SocketPath.str().c_str(), sizeof(Addr.sun_path) - 1);
   return Addr;
+#endif
 }
 
 static Expected<int> getSocketFD(StringRef SocketPath) {

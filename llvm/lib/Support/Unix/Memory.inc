@@ -17,6 +17,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Valgrind.h"
+#include <cstdlib>
 
 #ifdef HAVE_SYS_MMAN_H
 #include <sys/mman.h>
@@ -37,6 +38,9 @@ extern "C" void __clear_cache(void *, void *);
 #endif
 
 static int getPosixProtectionFlags(unsigned Flags) {
+#if defined(__wasi__)
+  abort();
+#else
   switch (Flags & llvm::sys::Memory::MF_RWE_MASK) {
   case llvm::sys::Memory::MF_READ:
     return PROT_READ;
@@ -65,6 +69,7 @@ static int getPosixProtectionFlags(unsigned Flags) {
   }
   // Provide a default return value as required by some compilers.
   return PROT_NONE;
+#endif
 }
 
 namespace llvm {
@@ -73,6 +78,20 @@ namespace sys {
 MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
                                          const MemoryBlock *const NearBlock,
                                          unsigned PFlags, std::error_code &EC) {
+#if defined(__wasi__)
+  // WASI has no mmap; back "mapped" memory with the heap.
+  (void)NearBlock;
+  (void)PFlags;
+  EC = std::error_code();
+  if (NumBytes == 0)
+    return MemoryBlock();
+  void *Ptr = std::calloc(1, NumBytes);
+  if (!Ptr) {
+    EC = std::error_code(ENOMEM, std::generic_category());
+    return MemoryBlock();
+  }
+  return MemoryBlock(Ptr, NumBytes);
+#else
   EC = std::error_code();
   if (NumBytes == 0)
     return MemoryBlock();
@@ -146,9 +165,17 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
   }
 
   return Result;
+#endif
 }
 
 std::error_code Memory::releaseMappedMemory(MemoryBlock &M) {
+#if defined(__wasi__)
+  if (M.Address != nullptr && M.AllocatedSize != 0)
+    std::free(M.Address);
+  M.Address = nullptr;
+  M.AllocatedSize = 0;
+  return std::error_code();
+#else
   if (M.Address == nullptr || M.AllocatedSize == 0)
     return std::error_code();
 
@@ -159,10 +186,17 @@ std::error_code Memory::releaseMappedMemory(MemoryBlock &M) {
   M.AllocatedSize = 0;
 
   return std::error_code();
+#endif
 }
 
 std::error_code Memory::protectMappedMemory(const MemoryBlock &M,
                                             unsigned Flags) {
+#if defined(__wasi__)
+  // No page protection on WASI.
+  (void)M;
+  (void)Flags;
+  return std::error_code();
+#else
   static const Align PageSize = Align(Process::getPageSizeEstimate());
   if (M.Address == nullptr || M.AllocatedSize == 0)
     return std::error_code();
@@ -202,6 +236,7 @@ std::error_code Memory::protectMappedMemory(const MemoryBlock &M,
     Memory::InvalidateInstructionCache(M.Address, M.AllocatedSize);
 
   return std::error_code();
+#endif
 }
 
 /// InvalidateInstructionCache - Before the JIT can run a block of code

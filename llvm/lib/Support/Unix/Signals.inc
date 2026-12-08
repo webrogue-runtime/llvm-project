@@ -84,8 +84,10 @@
 
 using namespace llvm;
 
+#if !defined(__wasi__)
 static void SignalHandler(int Sig, siginfo_t *Info, void *Context);
 static void SignalHandlerTerminate(int Sig, siginfo_t *Info, void *Context);
+#endif
 static void InfoSignalHandler(int Sig); // defined below.
 static void InfoSignalHandlerTerminate(int Sig); // defined below.
 
@@ -284,10 +286,12 @@ static const size_t NumSigs = std::size(IntSigs) + std::size(KillSigs) +
                               std::size(InfoSigs) + 1 /* SIGPIPE */;
 
 static std::atomic<unsigned> NumRegisteredSignals = 0;
+#if !defined(__wasi__)
 static struct {
   struct sigaction SA;
   int SigNo;
 } RegisteredSignalInfo[NumSigs];
+#endif
 
 #if defined(HAVE_SIGALTSTACK)
 // Hold onto both the old and new alternate signal stack so that it's not
@@ -325,6 +329,10 @@ static void RegisterHandlers(
   // The mutex prevents other threads from registering handlers while we're
   // doing it. We also have to protect the handlers and their count because
   // a signal handler could fire while we're registering handlers.
+#if defined(__wasi__)
+  // WASI has no signals; InstallLLVM still calls this unconditionally.
+  return;
+#else
   static ManagedStatic<sys::SmartMutex<true>> SignalHandlerRegistrationMutex;
   sys::SmartScopedLock<true> Guard(*SignalHandlerRegistrationMutex);
 
@@ -386,15 +394,20 @@ static void RegisterHandlers(
     registerHandler(SIGPIPE, SignalKind::IsKill);
   for (auto S : InfoSigs)
     registerHandler(S, SignalKind::IsInfo);
+#endif
 }
 
 void sys::unregisterHandlers() {
+#if defined(__wasi__)
+  return;
+#else
   // Restore all of the signal handlers to how they were before we showed up.
   for (unsigned i = 0, e = NumRegisteredSignals.load(); i != e; ++i) {
     sigaction(RegisteredSignalInfo[i].SigNo, &RegisteredSignalInfo[i].SA,
               nullptr);
     --NumRegisteredSignals;
   }
+#endif
 }
 
 /// Process the FilesToRemove list.
@@ -421,6 +434,7 @@ void sys::CleanupOnSignal(uintptr_t Context) {
   llvm::sys::RunSignalHandlers();
 }
 
+#if !defined(__wasi__)
 // The signal handler that runs.
 static void SignalHandler(int Sig, siginfo_t *Info, void *Context) {
   // Restore the signal behavior to default, so that the program actually
@@ -514,6 +528,7 @@ static void SignalHandlerTerminate(int Sig, siginfo_t *Info, void *Context) {
   if (llvm::is_contained(KillSigs, Sig))
     raise(Sig); // Execute the default handler.
 }
+#endif
 
 static void InfoSignalHandler(int Sig) {
   SaveAndRestore SaveErrnoDuringASignalHandler(errno);
@@ -919,6 +934,9 @@ static void zosbacktrace(raw_ostream &OS) {
 // On glibc systems we have the 'backtrace' function, which works nicely, but
 // doesn't demangle symbols.
 void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
+#if defined(__wasi__)
+  return;
+#else
 #if ENABLE_BACKTRACES
 #ifdef __MVS__
   zosbacktrace(OS);
@@ -1003,6 +1021,7 @@ void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
   }
 #elif defined(HAVE_BACKTRACE)
   backtrace_symbols_fd(StackTrace, Depth, STDERR_FILENO);
+#endif
 #endif
 #endif
 #endif

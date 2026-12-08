@@ -335,6 +335,15 @@ static void uninstallExceptionOrSignalHandlers() {
   }
 }
 
+#elif defined(__wasi__)
+static void
+installExceptionOrSignalHandlers(bool NeedsPOSIXUtilitySignalHandling) {
+  abort();
+}
+
+static void uninstallExceptionOrSignalHandlers() {
+  abort();
+}
 #else // !_WIN32
 
 // Generic POSIX implementation.
@@ -487,6 +496,8 @@ bool CrashRecoveryContext::throwIfCrash(int RetCode) {
     return false;
 #if defined(_WIN32)
   ::RaiseException(RetCode, 0, 0, NULL);
+#elif defined(__wasi__)
+  abort();
 #else
   llvm::sys::unregisterHandlers();
   raise(RetCode - 128);
